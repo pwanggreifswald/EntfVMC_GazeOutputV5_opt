@@ -1,0 +1,1308 @@
+using UnityEngine;
+using System.Collections;
+using System.Collections.Generic;
+using FDTGloveUltraCSharpWrapper;
+using System.IO;
+using System.Text;
+using System.Linq;
+
+public class GloveHandInteraction : MonoBehaviour
+{
+    private CfdGlove glove;
+    public GameObject[] indexFingerBones;
+    public GameObject[] middleFingerBones;
+    public GameObject[] ringFingerBones;
+    public GameObject[] pinkyFingerBones;
+    public GameObject[] thumbFingerBones;
+    private Quaternion[] indexInitialRotations;
+    private Quaternion[] middleInitialRotations;
+    private Quaternion[] ringInitialRotations;
+    private Quaternion[] pinkyInitialRotations;
+    private Quaternion[] thumbInitialRotations;
+    public Queue<Quaternion>[] indexFlexQueue;
+    public Queue<Quaternion>[] middleFlexQueue;
+    public Queue<Quaternion>[] ringFlexQueue;
+    public Queue<Quaternion>[] pinkyFlexQueue;
+    public Queue<Quaternion>[] thumbFlexQueue;
+    private Queue<Quaternion>[] mouseControlledFlexQueueIndex;
+    private Queue<Quaternion>[] mouseControlledFlexQueueMiddle;
+    private Queue<Quaternion>[] mouseControlledFlexQueueRing;
+    private Queue<Quaternion>[] mouseControlledFlexQueuePinky;
+    private Queue<Quaternion>[] mouseControlledFlexQueueThumb;
+
+    private int[] indexSensors = new int[] { 3, 4 };
+    private int[] middleSensors = new int[] { 6, 7 };
+    private int[] ringSensors = new int[] { 9, 10 };
+    private int[] pinkySensors = new int[] { 12, 13 };
+    private int[] thumbIndexAbductionSensors = new int[] { 2, 2 };
+    private int[] indexMiddleAbductionSensors = new int[] { 5, 5 };
+    private int[] middleRingAbductionSensors = new int[] { 8, 8 };
+    private int[] ringPinkyAbductionSensors = new int[] { 11, 11 };
+    private int[] thumbOnlyAbductionSensors = new int[] { 2, 2 };
+
+
+/*
+    private int[] thumbIndexAbductionSensors = new int[] { 2 };
+    private int[] indexMiddleAbductionSensors = new int[] { 5 };
+    private int[] middleRingAbductionSensors = new int[] { 8 };
+    private int[] ringPinkyAbductionSensors = new int[] { 11 };
+*/
+    private StringBuilder csvContent = new StringBuilder();
+    public static StringBuilder commonCsvContent = new StringBuilder();
+    private string GameObjectName;
+
+    [Header("Adjustable Variables")]
+    public int delayFrames = 0;
+
+    [Header("Fixed Sensor Flexion Thresholds")]
+    [SerializeField] private float indexFlexionThreshold1 = 0.2f;
+    [SerializeField] private float indexFlexionThreshold2 = 0.25f;
+    [SerializeField] private float middleFlexionThreshold1 = 0.1f;
+    [SerializeField] private float middleFlexionThreshold2 = 0.25f;
+    [SerializeField] private float ringFlexionThreshold1 = 0.1f;
+    [SerializeField] private float ringFlexionThreshold2 = 0.2f;
+    [SerializeField] private float pinkyFlexionThreshold1 = 0.1f;
+    [SerializeField] private float pinkyFlexionThreshold2 = 0.15f;
+
+    [Header("Fixed Side Sensor Flexion Thresholds")]
+    [SerializeField] private float indexSideFlexionThreshold1 = 0.2f;
+    [SerializeField] private float indexSideFlexionThreshold2 = 0.25f;
+    [SerializeField] private float middleSideFlexionThreshold1 = 0.1f;
+    [SerializeField] private float middleSideFlexionThreshold2 = 0.25f;
+    [SerializeField] private float ringSideFlexionThreshold1 = 0.1f;
+    [SerializeField] private float ringSideFlexionThreshold2 = 0.2f;
+    [SerializeField] private float pinkySideFlexionThreshold1 = 0.1f;
+    [SerializeField] private float pinkySideFlexionThreshold2 = 0.15f;
+    [SerializeField] private float thumbSideFlexionThreshold1 = 0.1f;
+    [SerializeField] private float thumbSideFlexionThreshold2 = 0.15f;
+
+    
+    [Header("Other Thresholds")]
+
+    [Header("Jitter Threshold")]
+    [SerializeField] private float jitterThreshold = 0.05f;
+
+    [Header("Max Flex Angles")]
+    [SerializeField] private float[] indexMaxFlexAngles = new float[] { 90f, 90f };
+    [SerializeField] private float[] middleMaxFlexAngles = new float[] { 90f, 90f };
+    [SerializeField] private float[] ringMaxFlexAngles = new float[] { 90f, 90f };
+    [SerializeField] private float[] pinkyMaxFlexAngles = new float[] { 90f, 90f };
+
+    [Header("Max Sideways Flex Angles")]
+    [SerializeField] private float[] indexSideMaxFlexAngles = new float[] { 90f, 90f };
+    [SerializeField] private float[] middleSideMaxFlexAngles = new float[] { 90f, 90f };
+    [SerializeField] private float[] ringSideMaxFlexAngles = new float[] { 90f, 90f };
+    [SerializeField] private float[] pinkySideMaxFlexAngles = new float[] { 90f, 90f };
+    [SerializeField] private float[] thumbSideMaxFlexAngles = new float[] { 90f, 90f };
+
+    [Header("Dead Zones for Sensor Signals")]
+    [SerializeField] private float[] indexDeadZones = new float[] { 0.05f, 0.05f };
+    [SerializeField] private float[] middleDeadZones = new float[] { 0.05f, 0.05f };
+    [SerializeField] private float[] ringDeadZones = new float[] { 0.05f, 0.05f };
+    [SerializeField] private float[] pinkyDeadZones = new float[] { 0.05f, 0.05f };
+
+    [SerializeField] private float[] thumbIndexAbductionDeadZones = new float[] { 0.05f, 0.05f };
+    [SerializeField] private float[] indexMiddleAbductionDeadZones = new float[] { 0.05f, 0.05f };
+    [SerializeField] private float[] middleRingAbductionDeadZones = new float[] { 0.05f, 0.05f };
+    [SerializeField] private float[] ringPinkyAbductionDeadZones = new float[] { 0.05f, 0.05f };
+    [SerializeField] private float[] thumbOnlyAbductionSensorsDeadZones = new float[] { 0.05f, 0.05f };
+
+
+    [Header("Dynamic Thresholds for Sensor Signals")]
+    [SerializeField] private float[] indexDynamicThresholds = new float[] { 0.1f, 0.1f };
+    [SerializeField] private float[] middleDynamicThresholds = new float[] { 0.1f, 0.1f };
+    [SerializeField] private float[] ringDynamicThresholds = new float[] { 0.1f, 0.1f };
+    [SerializeField] private float[] pinkyDynamicThresholds = new float[] { 0.1f, 0.1f };
+    [SerializeField] private float[] thumbDynamicThresholds = new float[] { 0.1f, 0.1f };
+
+    private Dictionary<int, float> sensorValueDict = new Dictionary<int, float>();
+    private Dictionary<int, float> sensorDeadZones = new Dictionary<int, float>();
+
+    private float rawmin; // Stores the minimum sensor value since activation
+    private float rawmax; // Stores the maximum sensor value since activation
+
+    private static Dictionary<string, (float max, float min)> maxMinCalibrationValues = new Dictionary<string, (float max, float min)>();
+
+    [Header("FINGERVAL")]
+    [SerializeField] private bool isFingerValEnabled = true;
+    private float FINGERVAL;
+
+    [Header("Original Delay Frames")]
+    public int originalDelayFrames;
+    [Header("Flexion Scale")]
+    public float flexionScale = 0.5f; 
+
+    [Header("Mouse Variables")]
+    private Quaternion[] mouseControlledFingerInitialRotations;
+    public float rotationSpeed = 5.0f;
+
+    private bool isUsingMouseControl = false;
+
+    public float maxY = 45f; // Adjust this threshold as needed for finger extension
+    public float minY = -45f; // Adjust this threshold as needed for finger curling
+
+    public float sensitivity = 2.0f; // Adjust this sensitivity factor as needed
+    public float maxFlexionAngle = 90.0f; // Maximum finger flexion angle
+
+     [Header("Mouse Max Flex Angles")]
+    [SerializeField]
+    private float[] maxMouseIndexFlexionAngles = { 90f, 110f, 120f }; // for each joint of the index finger
+    [SerializeField]
+    private float[] maxMouseMiddleFlexionAngles = { 80f, 100f, 110f }; // for each joint of the middle finger
+    [SerializeField]
+    private float[] maxMouseRingFlexionAngles = { 70f, 90f, 100f }; // for each joint of the ring finger
+    [SerializeField]
+    private float[] maxMousePinkyFlexionAngles = { 75f, 95f, 105f }; // for each joint of the pinky finger 
+
+    [SerializeField]
+    private float[] maxMouseSideIndexFlexionAngles = { 90f, 110f, 120f }; // for each joint of the index finger
+    [SerializeField]
+    private float[] maxMouseSideMiddleFlexionAngles = { 80f, 100f, 110f }; // for each joint of the middle finger
+    [SerializeField]
+    private float[] maxMouseSideRingFlexionAngles = { 70f, 90f, 100f }; // for each joint of the ring finger
+    [SerializeField]
+    private float[] maxMouseSidePinkyFlexionAngles = { 75f, 95f, 105f }; // for each joint of the pinky finger
+    [SerializeField]
+    private float[] maxMouseSideThumbFlexionAngles = { 75f, 95f, 105f }; // for each joint of the pinky finger
+
+    private Quaternion[] targetRotations; // Declare the targetRotations array at the class level
+
+    private bool isMouseMovingDownwards = false;
+
+    [Header("Sideways Update Finger")]
+    [SerializeField] private bool sidewaysActivated = false;
+
+    bool isDelaying = false; // Add this boolean to track the delay
+
+    private Queue<int> frameQueue = new Queue<int>();
+
+    private int frameCounter = 0;
+
+    Queue<Quaternion[]> rotationQueue = new Queue<Quaternion[]>();
+
+    private Dictionary<int, float> lastSignificantSensorValues = new Dictionary<int, float>();
+
+
+
+    private void Awake()
+    {
+        // Store the original delayFrames value
+        originalDelayFrames = delayFrames;
+
+    }
+
+
+
+    void Start()
+    {
+
+        InitializeMouseControl();
+        glove = new CfdGlove();
+        try
+        {
+            glove.Open("USB0");
+        }
+        catch
+        {
+            Debug.Log("Failed to open glove");
+        }
+
+        InitializeFinger(indexFingerBones, ref indexInitialRotations, ref indexFlexQueue);
+        InitializeFinger(middleFingerBones, ref middleInitialRotations, ref middleFlexQueue);
+        InitializeFinger(ringFingerBones, ref ringInitialRotations, ref ringFlexQueue);
+        InitializeFinger(pinkyFingerBones, ref pinkyInitialRotations, ref pinkyFlexQueue);
+        InitializeFinger(thumbFingerBones, ref thumbInitialRotations, ref thumbFlexQueue);
+
+        
+
+        foreach (int sensor in indexSensors)
+        {
+            sensorValueDict[sensor] = 0f;
+        }
+        foreach (int sensor in middleSensors)
+        {
+            sensorValueDict[sensor] = 0f;
+        }
+        foreach (int sensor in ringSensors)
+        {
+            sensorValueDict[sensor] = 0f;
+        }
+        foreach (int sensor in pinkySensors)
+        {
+            sensorValueDict[sensor] = 0f;
+        }
+
+        foreach (int sensor in thumbIndexAbductionSensors)
+        {
+            sensorValueDict[sensor] = 0f;
+        }
+        foreach (int sensor in indexMiddleAbductionSensors)
+        {
+            sensorValueDict[sensor] = 0f;
+        }
+        foreach (int sensor in middleRingAbductionSensors)
+        {
+            sensorValueDict[sensor] = 0f;
+        }
+        foreach (int sensor in ringPinkyAbductionSensors)
+        {
+            sensorValueDict[sensor] = 0f;
+        }
+        foreach (int sensor in thumbOnlyAbductionSensors)
+        {
+            sensorValueDict[sensor] = 0f;
+        }
+
+
+        csvContent.AppendLine("Frame;Time;deltaTime;" +
+        "Index_" + string.Join(";Index_", indexSensors) + ";" +
+        "Middle_" + string.Join(";Middle_", middleSensors) + ";" +
+        "Ring_" + string.Join(";Ring_", ringSensors) + ";" +
+        "Pinky_" + string.Join(";Pinky_", pinkySensors) + ";" +
+            "ThumbIndexAbduction" + ";" +
+            "IndexMiddleAbduction" + ";" +
+            "MiddleRingAbduction" + ";" +
+            "RingPinkyAbduction"+ ";" +
+            "MaxCalibration" + ";" +
+            "MinCalibration");
+
+
+
+
+        GameObjectName = gameObject.name;
+
+        if (commonCsvContent.Length == 0)
+        {
+            commonCsvContent.AppendLine("GameObject;Frame;Time;deltaTime;" +
+            "Index_" + string.Join(";Index_", indexSensors) + ";" +
+            "Middle_" + string.Join(";Middle_", middleSensors) + ";" +
+            "Ring_" + string.Join(";Ring_", ringSensors) + ";" +
+            "Pinky_" + string.Join(";Pinky_", pinkySensors) + ";" +
+            "ThumbIndexAbduction" + ";" +
+            "IndexMiddleAbduction" + ";" +
+            "MiddleRingAbduction" + ";" +
+            "RingPinkyAbduction"+ ";" +
+            "MaxCalibration" + ";" +
+            "MinCalibration");
+
+        }
+
+        // Initialize rawmin and rawmax with the current sensor values
+        rawmin = float.MaxValue;
+        rawmax = float.MinValue;
+        for (int sensorIndex = 0; sensorIndex < indexSensors.Length; sensorIndex++)
+        {
+            int sensorId = indexSensors[sensorIndex];
+            float sensorValue = glove.GetSensorScaled(sensorId);
+            sensorValueDict[sensorId] = sensorValue;
+
+            // Update rawmin and rawmax
+            if (sensorValue < rawmin)
+            {
+                rawmin = sensorValue;
+            }
+            if (sensorValue > rawmax)
+            {
+                rawmax = sensorValue;
+            }
+        }
+
+        InitializeSensorDeadZones(indexSensors, indexDeadZones);
+        InitializeSensorDeadZones(middleSensors, middleDeadZones);
+        InitializeSensorDeadZones(ringSensors, ringDeadZones);
+        InitializeSensorDeadZones(pinkySensors, pinkyDeadZones);
+
+        InitializeSensorDeadZones(thumbIndexAbductionSensors, thumbIndexAbductionDeadZones );
+        InitializeSensorDeadZones(indexMiddleAbductionSensors, indexMiddleAbductionDeadZones );
+        InitializeSensorDeadZones(middleRingAbductionSensors, middleRingAbductionDeadZones);
+        InitializeSensorDeadZones(ringPinkyAbductionSensors, ringPinkyAbductionDeadZones);
+        InitializeSensorDeadZones(thumbOnlyAbductionSensors, thumbOnlyAbductionSensorsDeadZones);
+
+
+        targetRotations = new Quaternion[indexFingerBones.Length];
+        for (int i = 0; i < indexFingerBones.Length; i++)
+        {
+            targetRotations[i] = indexInitialRotations[i];
+        }
+
+        mouseControlledFlexQueueIndex = new Queue<Quaternion>[indexFingerBones.Length];
+        mouseControlledFlexQueueMiddle = new Queue<Quaternion>[middleFingerBones.Length];
+        mouseControlledFlexQueueRing = new Queue<Quaternion>[ringFingerBones.Length];
+        mouseControlledFlexQueuePinky = new Queue<Quaternion>[pinkyFingerBones.Length];
+        mouseControlledFlexQueueThumb = new Queue<Quaternion>[thumbFingerBones.Length];
+
+        for (int i = 0; i < indexFingerBones.Length; i++)
+        {
+            mouseControlledFlexQueueIndex[i] = new Queue<Quaternion>();
+            mouseControlledFlexQueueMiddle[i] = new Queue<Quaternion>();
+            mouseControlledFlexQueueRing[i] = new Queue<Quaternion>();
+            mouseControlledFlexQueuePinky[i] = new Queue<Quaternion>();
+            mouseControlledFlexQueueThumb[i] = new Queue<Quaternion>();
+        }
+
+        lastSignificantSensorValues = new Dictionary<int, float>();
+    }
+
+
+
+
+    void InitializeFinger(GameObject[] fingerBones, ref Quaternion[] initialRotations, ref Queue<Quaternion>[] flexQueue)
+    {
+        initialRotations = new Quaternion[fingerBones.Length];
+        flexQueue = new Queue<Quaternion>[fingerBones.Length];
+
+        for (int i = 0; i < fingerBones.Length; i++)
+        {
+            initialRotations[i] = fingerBones[i].transform.localRotation;
+            flexQueue[i] = new Queue<Quaternion>();
+        }
+    }
+
+    void InitializeMouseControl()
+    {
+        mouseControlledFingerInitialRotations = new Quaternion[indexFingerBones.Length];
+
+        for (int i = 0; i < indexFingerBones.Length; i++)
+        {
+            mouseControlledFingerInitialRotations[i] = indexFingerBones[i].transform.localRotation;
+        }
+    }
+
+    void Update()
+    {
+        if (glove.IsOpen())
+        {
+
+            if (sidewaysActivated)
+            {
+                
+                SidewaysUpdateFinger(indexFingerBones, thumbIndexAbductionSensors, indexInitialRotations, indexFlexQueue, 0, indexSideFlexionThreshold1, indexSideFlexionThreshold2, rawmin, rawmax);
+                SidewaysUpdateFinger(middleFingerBones, indexMiddleAbductionSensors, middleInitialRotations, middleFlexQueue, 1, middleSideFlexionThreshold1, middleSideFlexionThreshold2, rawmin, rawmax);
+                SidewaysUpdateFinger2(ringFingerBones, middleRingAbductionSensors, ringInitialRotations, ringFlexQueue, 2, ringSideFlexionThreshold1, ringSideFlexionThreshold2, rawmin, rawmax);
+                SidewaysUpdateFinger2(pinkyFingerBones, ringPinkyAbductionSensors, pinkyInitialRotations, pinkyFlexQueue, 3, pinkySideFlexionThreshold1, pinkySideFlexionThreshold2, rawmin, rawmax);
+                SidewaysUpdateFinger2(thumbFingerBones, thumbOnlyAbductionSensors, thumbInitialRotations, thumbFlexQueue, 4, thumbSideFlexionThreshold1, thumbSideFlexionThreshold2, rawmin, rawmax);
+            }
+
+            else
+            {
+                //Debug.Log("Update");
+                UpdateFinger(indexFingerBones, indexSensors, indexInitialRotations, indexFlexQueue, 0, indexFlexionThreshold1, indexFlexionThreshold2, rawmin, rawmax);
+                UpdateFinger(middleFingerBones, middleSensors, middleInitialRotations, middleFlexQueue, 1, middleFlexionThreshold1, middleFlexionThreshold2, rawmin, rawmax);
+                UpdateFinger(ringFingerBones, ringSensors, ringInitialRotations, ringFlexQueue, 2, ringFlexionThreshold1, ringFlexionThreshold2, rawmin, rawmax);
+                UpdateFinger(pinkyFingerBones, pinkySensors, pinkyInitialRotations, pinkyFlexQueue, 3, pinkyFlexionThreshold1, pinkyFlexionThreshold2, rawmin, rawmax);
+            }
+
+            // Log sensor data and update rawmin and rawmax
+
+            isUsingMouseControl = false;
+            LogSensorData();
+            UpdateCalibrationValues();
+        }
+
+        else
+        {
+            isUsingMouseControl = true;
+            
+            if (sidewaysActivated)
+            {
+                SideUpdateMouseControl();
+                if (isDelaying)
+                {
+                    frameCounter++;
+                    if (frameCounter >= delayFrames)
+                    {
+                        SideEnqueueRotations(Input.GetAxis("Mouse Y") * rotationSpeed * sensitivity);
+                        ApplyDelayedRotations();
+                    }
+                }
+            }
+
+            else
+            {
+                UpdateMouseControl();
+                if (isDelaying)
+                {
+                    frameCounter++;
+                    if (frameCounter >= delayFrames)
+                    {
+                        EnqueueRotations(Input.GetAxis("Mouse Y") * rotationSpeed * sensitivity);
+                        ApplyDelayedRotations();
+                    }
+                }
+
+            }
+
+
+        }
+
+        
+    }
+
+
+
+void UpdateMouseControl()
+{
+    float mouseY = Input.GetAxis("Mouse Y") * rotationSpeed * sensitivity;
+
+    if (mouseY < 0) // Check for downward mouse movement
+    {
+        isMouseMovingDownwards = true;
+
+        if (!isDelaying)
+        {
+            isDelaying = true;
+            frameCounter = 0;
+        }
+
+        // Enqueue rotations for downward movement
+        EnqueueRotations(mouseY);
+    }
+    else if (mouseY > 0) // Check for upward mouse movement
+    {
+        isMouseMovingDownwards = false;
+        isDelaying = false; // Stop the delaying process for upward movement
+        frameCounter = 0;
+
+        // Do not enqueue new rotations or apply them
+        // Optionally, you can reset to initial state here if needed
+         RevertToInitialState();
+    }
+}
+
+void SideUpdateMouseControl()
+{
+    float mouseY = Input.GetAxis("Mouse Y") * rotationSpeed * sensitivity;
+
+    if (mouseY < 0) // Check for downward mouse movement
+    {
+        isMouseMovingDownwards = true;
+
+        if (!isDelaying)
+        {
+            isDelaying = true;
+            frameCounter = 0;
+        }
+
+        // Enqueue rotations for downward movement
+        SideEnqueueRotations(mouseY);
+    }
+    else if (mouseY > 0) // Check for upward mouse movement
+    {
+        isMouseMovingDownwards = false;
+        isDelaying = false; // Stop the delaying process for upward movement
+        frameCounter = 0;
+
+        // Do not enqueue new rotations or apply them
+        // Optionally, you can reset to initial state here if needed
+        RevertToInitialState();
+    }
+}
+
+
+
+void EnqueueRotations(float mouseY)
+{
+    Quaternion[] rotations = new Quaternion[indexFingerBones.Length * 4];
+    for (int i = 0; i < indexFingerBones.Length; i++)
+    {
+        rotations[i * 4] = CalculateIndexRotation(mouseY, indexInitialRotations[i], i);
+        rotations[i * 4 + 1] = CalculateMiddleRotation(mouseY, middleInitialRotations[i], i);
+        rotations[i * 4 + 2] = CalculateRingRotation(mouseY, ringInitialRotations[i], i);
+        rotations[i * 4 + 3] = CalculatePinkyRotation(mouseY, pinkyInitialRotations[i], i);
+
+
+        mouseControlledFlexQueueIndex[i].Enqueue(rotations[i * 4]);
+        mouseControlledFlexQueueMiddle[i].Enqueue(rotations[i * 4 + 1]);
+        mouseControlledFlexQueueRing[i].Enqueue(rotations[i * 4 + 2]);
+        mouseControlledFlexQueuePinky[i].Enqueue(rotations[i * 4 + 3]);
+    }
+}
+
+void SideEnqueueRotations(float mouseY)
+{
+    Quaternion[] rotations = new Quaternion[indexFingerBones.Length * 5];
+    for (int i = 0; i < indexFingerBones.Length; i++)
+    {
+        rotations[i * 5] = SideCalculateIndexRotation(mouseY, indexInitialRotations[i], i);
+        rotations[i * 5 + 1] = SideCalculateMiddleRotation(mouseY, middleInitialRotations[i], i);
+        rotations[i * 5 + 2] = SideCalculateRingRotation(mouseY, ringInitialRotations[i], i);
+        rotations[i * 5 + 3] = SideCalculatePinkyRotation(mouseY, pinkyInitialRotations[i], i);
+        rotations[i * 5 + 4] = SideCalculateThumbRotation(mouseY, thumbInitialRotations[i], i);
+
+        mouseControlledFlexQueueIndex[i].Enqueue(rotations[i * 5]);
+        mouseControlledFlexQueueMiddle[i].Enqueue(rotations[i * 5 + 1]);
+        mouseControlledFlexQueueRing[i].Enqueue(rotations[i * 5 + 2]);
+        mouseControlledFlexQueuePinky[i].Enqueue(rotations[i * 5 + 3]);
+        mouseControlledFlexQueueThumb[i].Enqueue(rotations[i * 5 + 4]);
+    }
+}
+
+
+void ApplyDelayedRotations()
+{
+    for (int i = 0; i < indexFingerBones.Length; i++)
+    {
+        if (mouseControlledFlexQueueIndex[i].Count > delayFrames)
+        {
+            indexFingerBones[i].transform.localRotation = mouseControlledFlexQueueIndex[i].Dequeue();
+        }
+
+        if (mouseControlledFlexQueueMiddle[i].Count > delayFrames)
+        {
+            middleFingerBones[i].transform.localRotation = mouseControlledFlexQueueMiddle[i].Dequeue();
+        }
+
+        if (mouseControlledFlexQueueRing[i].Count > delayFrames)
+        {
+            ringFingerBones[i].transform.localRotation = mouseControlledFlexQueueRing[i].Dequeue();
+        }
+
+        if (mouseControlledFlexQueuePinky[i].Count > delayFrames)
+        {
+            pinkyFingerBones[i].transform.localRotation = mouseControlledFlexQueuePinky[i].Dequeue();
+        }
+        if (mouseControlledFlexQueueThumb[i].Count > delayFrames)
+        {
+            thumbFingerBones[i].transform.localRotation = mouseControlledFlexQueueThumb[i].Dequeue();
+        }
+    }
+}
+
+
+    Quaternion CalculateIndexRotation(float mouseY, Quaternion initialRotation, int jointIndex)
+    {
+        mouseY = Mathf.Clamp(mouseY, -maxMouseIndexFlexionAngles[jointIndex], maxMouseIndexFlexionAngles[jointIndex]);
+        return initialRotation * Quaternion.Euler(-mouseY, 0, 0f);
+    }
+
+    Quaternion CalculateMiddleRotation(float mouseY, Quaternion initialRotation, int jointIndex)
+    {
+        mouseY = Mathf.Clamp(mouseY, -maxMouseMiddleFlexionAngles[jointIndex], maxMouseMiddleFlexionAngles[jointIndex]);
+        return initialRotation * Quaternion.Euler(-mouseY, 0, 0f);
+    }
+
+    Quaternion CalculateRingRotation(float mouseY, Quaternion initialRotation, int jointIndex)
+    {
+        mouseY = Mathf.Clamp(mouseY, -maxMouseRingFlexionAngles[jointIndex], maxMouseRingFlexionAngles[jointIndex]);
+        return initialRotation * Quaternion.Euler(-mouseY, 0, 0f); // Assuming this is correct and the ring finger should rotate differently
+    }
+
+    Quaternion CalculatePinkyRotation(float mouseY, Quaternion initialRotation, int jointIndex)
+    {
+        mouseY = Mathf.Clamp(mouseY, -maxMousePinkyFlexionAngles[jointIndex], maxMousePinkyFlexionAngles[jointIndex]);
+        return initialRotation * Quaternion.Euler(-mouseY, 0, 0f); // Assuming this is correct and the pinky should rotate differently
+    }
+
+
+    Quaternion SideCalculateIndexRotation(float mouseY, Quaternion initialRotation, int jointIndex)
+    {
+        mouseY = Mathf.Clamp(mouseY, -maxMouseSideIndexFlexionAngles[jointIndex], maxMouseSideIndexFlexionAngles[jointIndex]);
+        return initialRotation * Quaternion.Euler(0, 0, -mouseY);
+    }
+
+    Quaternion SideCalculateMiddleRotation(float mouseY, Quaternion initialRotation, int jointIndex)
+    {
+        mouseY = Mathf.Clamp(mouseY, -maxMouseSideMiddleFlexionAngles[jointIndex], maxMouseSideMiddleFlexionAngles[jointIndex]);
+        return initialRotation * Quaternion.Euler(0, 0, -mouseY);
+    }
+
+    Quaternion SideCalculateRingRotation(float mouseY, Quaternion initialRotation, int jointIndex)
+    {
+        mouseY = Mathf.Clamp(mouseY, -maxMouseSideRingFlexionAngles[jointIndex], maxMouseSideRingFlexionAngles[jointIndex]);
+        return initialRotation * Quaternion.Euler(0, 0, mouseY); // Assuming this is correct and the ring finger should rotate differently
+    }
+
+    Quaternion SideCalculatePinkyRotation(float mouseY, Quaternion initialRotation, int jointIndex)
+    {
+        mouseY = Mathf.Clamp(mouseY, -maxMouseSidePinkyFlexionAngles[jointIndex], maxMouseSidePinkyFlexionAngles[jointIndex]);
+        return initialRotation * Quaternion.Euler(0, 0, mouseY); // Assuming this is correct and the pinky should rotate differently
+    }
+
+    Quaternion SideCalculateThumbRotation(float mouseY, Quaternion initialRotation, int jointIndex)
+    {
+        mouseY = Mathf.Clamp(mouseY, -maxMouseSideThumbFlexionAngles[jointIndex], maxMouseSideThumbFlexionAngles[jointIndex]);
+        return initialRotation * Quaternion.Euler(0, 0, mouseY); // Assuming this is correct and the pinky should rotate differently
+    }
+
+
+
+
+
+
+    void UpdateFinger(GameObject[] fingerBones, int[] sensorIndices, Quaternion[] initialRotations, Queue<Quaternion>[] flexQueue, int fingerIndex, float fixedThreshold1, float fixedThreshold2, float rawmin, float rawmax)
+    {
+
+        //Debug.Log("UpdateFinger");
+        // Calculate the sum of sensor values for the specified finger
+        float fingerSensorSum = 0f;
+        for (int i = 0; i < sensorIndices.Length; i++)
+        {
+            
+            float sensorValue = glove.GetSensorScaled(sensorIndices[i]);
+            sensorValueDict[sensorIndices[i]] = sensorValue;
+            fingerSensorSum += sensorValue;
+        }
+
+        // Normalize the fingerSensorSum to a value between 0 and 1
+        float normalizedFlexion = Mathf.Clamp01(NormalizeSensorValue(fingerSensorSum, rawmin, rawmax));
+
+        // Define a local function to apply the dynamic dead zone
+        float ApplyJitterFilter(float currentValue, int sensorIndex)
+        {
+            if (!lastSignificantSensorValues.ContainsKey(sensorIndex))
+            {
+                lastSignificantSensorValues[sensorIndex] = currentValue;
+            }
+
+            float lastValue = lastSignificantSensorValues[sensorIndex];
+            if (Mathf.Abs(currentValue - lastValue) <= jitterThreshold)
+            {
+                return lastValue; // No significant change, return last significant value
+            }
+            else
+            {
+                lastSignificantSensorValues[sensorIndex] = currentValue; // Update last significant value
+                return currentValue; // Significant change detected, use current value
+            }
+        }
+
+        // Check if FINGERVAL is enabled in the inspector
+        if (isFingerValEnabled)
+        {
+            // Calculate FINGERVAL (average flexion across all fingers)
+            float indexSensorSum = (glove.GetSensorScaled(indexSensors[0]) + glove.GetSensorScaled(indexSensors[1])) / 2f;
+            float middleSensorSum = (glove.GetSensorScaled(middleSensors[0]) + glove.GetSensorScaled(middleSensors[1])) / 2f;
+            float ringSensorSum = (glove.GetSensorScaled(ringSensors[0]) + glove.GetSensorScaled(ringSensors[1])) / 2f;
+            float pinkySensorSum = (glove.GetSensorScaled(pinkySensors[0]) + glove.GetSensorScaled(pinkySensors[1])) / 2f;
+
+            float FINGERVAL = (indexSensorSum + middleSensorSum + ringSensorSum + pinkySensorSum) / 4f;
+
+            // Apply the logic based on FINGERVAL
+            for (int i = 0; i < fingerBones.Length; i++)
+            {
+                FINGERVAL = ApplyJitterFilter(FINGERVAL, sensorIndices[i]); // Apply dynamic dead zone to FINGERVAL
+                // Combine fixed and dynamic thresholds here
+                float fixedThreshold = GetThresholdForFinger(fingerIndex, i, fixedThreshold1, fixedThreshold2);
+                float dynamicThreshold = GetDynamicThreshold(fingerIndex, i);
+
+                float combinedThreshold = Mathf.Max(fixedThreshold, dynamicThreshold);
+
+                // Apply the adjustable flexion thresholds
+                if (Mathf.Abs(FINGERVAL) < combinedThreshold)
+                {
+                    FINGERVAL = 0f; // Set it to zero if it's below the threshold
+                }
+
+                // Apply the dead zone to filter out small variations
+                if (Mathf.Abs(FINGERVAL) < sensorDeadZones[sensorIndices[i]])
+                {
+                    FINGERVAL = 0f; // Set it to zero if it's within the dead zone
+                }
+
+                float averageFlex = FINGERVAL * GetMaxFlexAngleForFinger(fingerIndex, i) * flexionScale;
+
+                Quaternion newRotation = initialRotations[i] * Quaternion.Euler(averageFlex, 0f, 0f);
+                flexQueue[i].Enqueue(newRotation);
+
+                if (flexQueue[i].Count > delayFrames)
+                {
+                    Quaternion oldFlex = flexQueue[i].Dequeue();
+                    fingerBones[i].transform.localRotation = oldFlex;
+                }
+            }
+        }
+        else
+        {
+            // Apply the logic based on individual finger sensor values
+            for (int i = 0; i < fingerBones.Length; i++)
+            {
+
+
+
+                //float sensorValue = sensorValueDict[sensorIndices[i]];
+                float sensorValue = glove.GetSensorScaled(sensorIndices[i]);
+                sensorValue = ApplyJitterFilter(sensorValue, sensorIndices[i]); // Apply dynamic dead zone
+
+                // Combine fixed and dynamic thresholds here
+                float fixedThreshold = GetThresholdForFinger(fingerIndex, i, fixedThreshold1, fixedThreshold2);
+                float dynamicThreshold = GetDynamicThreshold(fingerIndex, i);
+
+                float combinedThreshold = Mathf.Max(fixedThreshold, dynamicThreshold);
+
+                // Apply the adjustable flexion thresholds
+                if (Mathf.Abs(sensorValue) < combinedThreshold)
+                {
+                    sensorValue = 0f; // Set it to zero if it's below the threshold
+                }
+
+                // Apply the dead zone to filter out small variations
+                if (Mathf.Abs(sensorValue) < sensorDeadZones[sensorIndices[i]])
+                {
+                    sensorValue = 0f; // Set it to zero if it's within the dead zone
+                }
+
+                float averageFlex = sensorValue * GetMaxFlexAngleForFinger(fingerIndex, i) * flexionScale;
+
+                Quaternion newRotation = initialRotations[i] * Quaternion.Euler(averageFlex, 0f, 0f);
+                flexQueue[i].Enqueue(newRotation);
+
+                if (flexQueue[i].Count > delayFrames)
+                {
+                    Quaternion oldFlex = flexQueue[i].Dequeue();
+                    fingerBones[i].transform.localRotation = oldFlex;
+                }
+            }
+        }
+    }
+
+
+
+    void SidewaysUpdateFinger(GameObject[] fingerBones, int[] sensorIndices, Quaternion[] initialRotations, Queue<Quaternion>[] flexQueue, int fingerIndex, float fixedThreshold1, float fixedThreshold2, float rawmin, float rawmax)
+    {
+
+        //Debug.Log("UpdateFinger");
+        // Calculate the sum of sensor values for the specified finger
+        float fingerSensorSum = 0f;
+        for (int i = 0; i < sensorIndices.Length; i++)
+        {
+            float sensorValue = glove.GetSensorScaled(sensorIndices[i]);
+            sensorValueDict[sensorIndices[i]] = sensorValue;
+            fingerSensorSum += sensorValue;
+        }
+
+        // Normalize the fingerSensorSum to a value between 0 and 1
+        float normalizedFlexion = Mathf.Clamp01(NormalizeSensorValue(fingerSensorSum, rawmin, rawmax));
+
+        float ApplyJitterFilter(float currentValue, int sensorIndex)
+        {
+            if (!lastSignificantSensorValues.ContainsKey(sensorIndex))
+            {
+                lastSignificantSensorValues[sensorIndex] = currentValue;
+            }
+
+            float lastValue = lastSignificantSensorValues[sensorIndex];
+            if (Mathf.Abs(currentValue - lastValue) <= jitterThreshold)
+            {
+                return lastValue; // No significant change, return last significant value
+            }
+            else
+            {
+                lastSignificantSensorValues[sensorIndex] = currentValue; // Update last significant value
+                return currentValue; // Significant change detected, use current value
+            }
+        }
+
+        // Check if FINGERVAL is enabled in the inspector
+        if (isFingerValEnabled)
+        {
+            // Calculate FINGERVAL (average flexion across all fingers)
+            /*
+            float thumbIndexAbductionSum = (glove.GetSensorScaled(thumbIndexAbductionSensors[0])); 
+            float indexMiddleAbductionSum = (glove.GetSensorScaled(indexMiddleAbductionSensors[0]));
+            float middleRingAbductionSum = (glove.GetSensorScaled(middleRingAbductionSensors[0]));
+            float ringPinkyAbductionSum = (glove.GetSensorScaled(ringPinkyAbductionSensors[0])); 
+            float thumbOnlyAbductionSum = (glove.GetSensorScaled(thumbOnlyAbductionSensors[0])); 
+            */
+
+            float thumbIndexAbductionSum = (glove.GetSensorScaled(thumbIndexAbductionSensors[0])+ glove.GetSensorScaled(thumbIndexAbductionSensors[1])) /2f; 
+            float indexMiddleAbductionSum = (glove.GetSensorScaled(indexMiddleAbductionSensors[0]) + glove.GetSensorScaled(indexMiddleAbductionSensors[1])) / 2f;
+            float middleRingAbductionSum = (glove.GetSensorScaled(middleRingAbductionSensors[0]) + glove.GetSensorScaled(middleRingAbductionSensors[1])) / 2f;
+            float ringPinkyAbductionSum = (glove.GetSensorScaled(ringPinkyAbductionSensors[0]) + glove.GetSensorScaled(ringPinkyAbductionSensors[1])) / 2f;
+            float thumbOnlyAbductionSum = (glove.GetSensorScaled(thumbOnlyAbductionSensors[0]) + glove.GetSensorScaled(thumbOnlyAbductionSensors[1])) / 2f;
+
+            float FINGERVAL = (thumbIndexAbductionSum + indexMiddleAbductionSum + middleRingAbductionSum + ringPinkyAbductionSum + thumbOnlyAbductionSum ) / 5f;
+
+            // Apply the logic based on FINGERVAL
+            for (int i = 0; i < fingerBones.Length; i++)
+            {
+                // Combine fixed and dynamic thresholds here
+                float fixedThreshold = GetThresholdForFinger(fingerIndex, i, fixedThreshold1, fixedThreshold2);
+                float dynamicThreshold = GetDynamicThreshold(fingerIndex, i);
+
+                float combinedThreshold = Mathf.Max(fixedThreshold, dynamicThreshold);
+
+                float invertedFINGERVAL = 1f - FINGERVAL;
+                invertedFINGERVAL = ApplyJitterFilter(invertedFINGERVAL, sensorIndices[i]); // Apply dynamic dead zone to FINGERVAL
+
+                if (Mathf.Abs(invertedFINGERVAL) < combinedThreshold)
+                {
+                    invertedFINGERVAL = 0f;
+                }
+
+                if (Mathf.Abs(invertedFINGERVAL) < sensorDeadZones[sensorIndices[i]])
+                {
+                    invertedFINGERVAL = 0f;
+                }
+
+                float averageFlex = invertedFINGERVAL * SideGetMaxFlexAngleForFinger(fingerIndex, i) * flexionScale;
+
+                Quaternion newRotation = initialRotations[i] * Quaternion.Euler(0f, 0f, averageFlex);
+                flexQueue[i].Enqueue(newRotation);
+
+                if (flexQueue[i].Count > delayFrames)
+                {
+                    Quaternion oldFlex = flexQueue[i].Dequeue();
+                    fingerBones[i].transform.localRotation = oldFlex;
+                }
+            }
+        }
+        else
+        {
+            // Apply the logic based on individual finger sensor values
+            for (int i = 0; i < fingerBones.Length; i++)
+            {
+                //float sensorValue = sensorValueDict[sensorIndices[i]];
+                float sensorValue = glove.GetSensorScaled(sensorIndices[i]);
+                
+
+                // Combine fixed and dynamic thresholds here
+                float fixedThreshold = GetThresholdForFinger(fingerIndex, i, fixedThreshold1, fixedThreshold2);
+                float dynamicThreshold = GetDynamicThreshold(fingerIndex, i);
+
+                float combinedThreshold = Mathf.Max(fixedThreshold, dynamicThreshold);
+
+                // Invert the sensor value
+                float invertedSensorValue = 1f - sensorValue;
+                invertedSensorValue = ApplyJitterFilter(invertedSensorValue, sensorIndices[i]); // Apply dynamic dead zone
+
+                // ... [Threshold logic remains unchanged] ...
+
+                if (Mathf.Abs(invertedSensorValue) < combinedThreshold)
+                {
+                    invertedSensorValue = 0f;
+                }
+
+                if (Mathf.Abs(invertedSensorValue) < sensorDeadZones[sensorIndices[i]])
+                {
+                    invertedSensorValue = 0f;
+                }
+
+                float averageFlex = invertedSensorValue * SideGetMaxFlexAngleForFinger(fingerIndex, i) * flexionScale;
+
+                Quaternion newRotation = initialRotations[i] * Quaternion.Euler(0f, 0f, averageFlex);
+                flexQueue[i].Enqueue(newRotation);
+
+                if (flexQueue[i].Count > delayFrames)
+                {
+                    Quaternion oldFlex = flexQueue[i].Dequeue();
+                    fingerBones[i].transform.localRotation = oldFlex;
+                }
+            }
+        }
+    }
+
+
+    void SidewaysUpdateFinger2(GameObject[] fingerBones, int[] sensorIndices, Quaternion[] initialRotations, Queue<Quaternion>[] flexQueue, int fingerIndex, float fixedThreshold1, float fixedThreshold2, float rawmin, float rawmax)
+    {
+
+        //Debug.Log("UpdateFinger");
+        // Calculate the sum of sensor values for the specified finger
+        float fingerSensorSum = 0f;
+        for (int i = 0; i < sensorIndices.Length; i++)
+        {
+            float sensorValue = glove.GetSensorScaled(sensorIndices[i]);
+            sensorValueDict[sensorIndices[i]] = sensorValue;
+            fingerSensorSum += sensorValue;
+        }
+
+        // Normalize the fingerSensorSum to a value between 0 and 1
+        float normalizedFlexion = Mathf.Clamp01(NormalizeSensorValue(fingerSensorSum, rawmin, rawmax));
+
+        float ApplyJitterFilter(float currentValue, int sensorIndex)
+        {
+            if (!lastSignificantSensorValues.ContainsKey(sensorIndex))
+            {
+                lastSignificantSensorValues[sensorIndex] = currentValue;
+            }
+
+            float lastValue = lastSignificantSensorValues[sensorIndex];
+            if (Mathf.Abs(currentValue - lastValue) <= jitterThreshold)
+            {
+                return lastValue; // No significant change, return last significant value
+            }
+            else
+            {
+                lastSignificantSensorValues[sensorIndex] = currentValue; // Update last significant value
+                return currentValue; // Significant change detected, use current value
+            }
+        }
+
+        // Check if FINGERVAL is enabled in the inspector
+        if (isFingerValEnabled)
+        {
+            // Calculate FINGERVAL (average flexion across all fingers)
+            /*
+            float thumbIndexAbductionSum = (glove.GetSensorScaled(thumbIndexAbductionSensors[0])); 
+            float indexMiddleAbductionSum = (glove.GetSensorScaled(indexMiddleAbductionSensors[0]));
+            float middleRingAbductionSum = (glove.GetSensorScaled(middleRingAbductionSensors[0]));
+            float ringPinkyAbductionSum = (glove.GetSensorScaled(ringPinkyAbductionSensors[0])); 
+            float thumbOnlyAbductionSum = (glove.GetSensorScaled(thumbOnlyAbductionSensors[0])); 
+            */
+
+            float thumbIndexAbductionSum = (glove.GetSensorScaled(thumbIndexAbductionSensors[0])+ glove.GetSensorScaled(thumbIndexAbductionSensors[1])) /2f; 
+            float indexMiddleAbductionSum = (glove.GetSensorScaled(indexMiddleAbductionSensors[0]) + glove.GetSensorScaled(indexMiddleAbductionSensors[1])) / 2f;
+            float middleRingAbductionSum = (glove.GetSensorScaled(middleRingAbductionSensors[0]) + glove.GetSensorScaled(middleRingAbductionSensors[1])) / 2f;
+            float ringPinkyAbductionSum = (glove.GetSensorScaled(ringPinkyAbductionSensors[0]) + glove.GetSensorScaled(ringPinkyAbductionSensors[1])) / 2f;
+            float thumbOnlyAbductionSum = (glove.GetSensorScaled(thumbOnlyAbductionSensors[0]) + glove.GetSensorScaled(thumbOnlyAbductionSensors[1])) / 2f;
+
+            float FINGERVAL = (thumbIndexAbductionSum + indexMiddleAbductionSum + middleRingAbductionSum + ringPinkyAbductionSum + thumbOnlyAbductionSum ) / 5f;
+
+            // Apply the logic based on FINGERVAL
+            for (int i = 0; i < fingerBones.Length; i++)
+            {
+                // Combine fixed and dynamic thresholds here
+                float fixedThreshold = GetThresholdForFinger(fingerIndex, i, fixedThreshold1, fixedThreshold2);
+                float dynamicThreshold = GetDynamicThreshold(fingerIndex, i);
+
+                float combinedThreshold = Mathf.Max(fixedThreshold, dynamicThreshold);
+
+                float invertedFINGERVAL = 1f - FINGERVAL;
+                invertedFINGERVAL = ApplyJitterFilter(invertedFINGERVAL, sensorIndices[i]); // Apply dynamic dead zone to FINGERVAL
+
+                if (Mathf.Abs(invertedFINGERVAL) < combinedThreshold)
+                {
+                    invertedFINGERVAL = 0f;
+                }
+
+                if (Mathf.Abs(invertedFINGERVAL) < sensorDeadZones[sensorIndices[i]])
+                {
+                    invertedFINGERVAL = 0f;
+                }
+
+                float averageFlex = invertedFINGERVAL * SideGetMaxFlexAngleForFinger(fingerIndex, i) * flexionScale;
+
+                Quaternion newRotation = initialRotations[i] * Quaternion.Euler(0f, 0f, -averageFlex);
+                flexQueue[i].Enqueue(newRotation);
+
+                if (flexQueue[i].Count > delayFrames)
+                {
+                    Quaternion oldFlex = flexQueue[i].Dequeue();
+                    fingerBones[i].transform.localRotation = oldFlex;
+                }
+            }
+        }
+        else
+        {
+            // Apply the logic based on individual finger sensor values
+            for (int i = 0; i < fingerBones.Length; i++)
+            {
+                //float sensorValue = sensorValueDict[sensorIndices[i]];
+                float sensorValue = glove.GetSensorScaled(sensorIndices[i]);
+
+                // Combine fixed and dynamic thresholds here
+                float fixedThreshold = GetThresholdForFinger(fingerIndex, i, fixedThreshold1, fixedThreshold2);
+                float dynamicThreshold = GetDynamicThreshold(fingerIndex, i);
+
+                float combinedThreshold = Mathf.Max(fixedThreshold, dynamicThreshold);
+
+                // Invert the sensor value
+                float invertedSensorValue = 1f - sensorValue;
+                invertedSensorValue = ApplyJitterFilter(invertedSensorValue, sensorIndices[i]); // Apply dynamic dead zone
+
+                // ... [Threshold logic remains unchanged] ...
+
+                if (Mathf.Abs(invertedSensorValue) < combinedThreshold)
+                {
+                    invertedSensorValue = 0f;
+                }
+
+                if (Mathf.Abs(invertedSensorValue) < sensorDeadZones[sensorIndices[i]])
+                {
+                    invertedSensorValue = 0f;
+                }
+
+                float averageFlex = invertedSensorValue * SideGetMaxFlexAngleForFinger(fingerIndex, i) * flexionScale;
+
+                Quaternion newRotation = initialRotations[i] * Quaternion.Euler(0f, 0f, -averageFlex);
+                flexQueue[i].Enqueue(newRotation);
+
+                if (flexQueue[i].Count > delayFrames)
+                {
+                    Quaternion oldFlex = flexQueue[i].Dequeue();
+                    fingerBones[i].transform.localRotation = oldFlex;
+                }
+            }
+        }
+    }
+
+
+
+
+    
+    public void ClearFingerQueues()
+    {
+        for(int i = 0; i < indexFlexQueue.Length; i++)
+        {
+            indexFlexQueue[i].Clear();
+            middleFlexQueue[i].Clear();
+            ringFlexQueue[i].Clear();
+            pinkyFlexQueue[i].Clear();
+            thumbFlexQueue[i].Clear();
+        }
+
+    }
+
+    public void SetDelayFrames(int newDelayFrames)
+    {
+        delayFrames = newDelayFrames;
+    }
+
+    public void SetDelayFrames2(int originalDelayFrames)
+    {
+        delayFrames = originalDelayFrames;
+    }
+
+
+
+
+
+    void UpdateCalibrationValues()
+    {
+        // Iterate through all sensors to update rawmin and rawmax
+        foreach (int sensor in sensorValueDict.Keys)
+        {
+            float sensorValue = sensorValueDict[sensor];
+
+            // Check if the current sensor value exceeds the highest or lowest recorded flexions
+            if (sensorValue < rawmin)
+            {
+                rawmin = sensorValue;
+            }
+            if (sensorValue > rawmax)
+            {
+                rawmax = sensorValue;
+            }
+
+            // Update the max and min calibration values for the current game object
+            if (!maxMinCalibrationValues.ContainsKey(gameObject.name))
+            {
+                maxMinCalibrationValues[gameObject.name] = (sensorValue, sensorValue);
+            }
+            else
+            {
+                var (max, min) = maxMinCalibrationValues[gameObject.name];
+                maxMinCalibrationValues[gameObject.name] = (Mathf.Max(max, sensorValue), Mathf.Min(min, sensorValue));
+            }
+        }
+    }
+
+    private float NormalizeSensorValue(float rawValue, float rawmin, float rawmax)
+    {
+        if (rawmax == rawmin)
+        {
+            // Avoid division by zero, return 0 to prevent NaN results
+            return 0f;
+        }
+        return (rawValue - rawmin) / (rawmax - rawmin);
+    }
+
+
+
+
+    private float GetThresholdForFinger(int fingerIndex, int boneIndex, float threshold1, float threshold2)
+    {
+        float threshold = (boneIndex == 0) ? threshold1 : threshold2;
+        return threshold;
+    }
+
+    private float GetDynamicThreshold(int fingerIndex, int boneIndex)
+    {
+        float[] dynamicThresholds = null;
+        switch (fingerIndex)
+        {
+            case 0:
+                dynamicThresholds = indexDynamicThresholds;
+                break;
+            case 1:
+                dynamicThresholds = middleDynamicThresholds;
+                break;
+            case 2:
+                dynamicThresholds = ringDynamicThresholds;
+                break;
+            case 3:
+                dynamicThresholds = pinkyDynamicThresholds;
+                break;
+            case 4:
+                dynamicThresholds = thumbDynamicThresholds;
+                break;
+        }
+
+        if (dynamicThresholds != null && boneIndex >= 0 && boneIndex < dynamicThresholds.Length)
+        {
+            return dynamicThresholds[boneIndex];
+        }
+
+        return 0.0f;
+    }
+
+    private float GetMaxFlexAngleForFinger(int fingerIndex, int boneIndex)
+    {
+        float[] maxFlexArray = null;
+        switch (fingerIndex)
+        {
+            case 0:
+                maxFlexArray = indexMaxFlexAngles;
+                break;
+            case 1:
+                maxFlexArray = middleMaxFlexAngles;
+                break;
+            case 2:
+                maxFlexArray = ringMaxFlexAngles;
+                break;
+            case 3:
+                maxFlexArray = pinkyMaxFlexAngles;
+                break;
+        }
+
+        if (maxFlexArray != null && boneIndex >= 0 && boneIndex < maxFlexArray.Length)
+        {
+            return maxFlexArray[boneIndex];
+        }
+
+        return 0.0f;
+    }
+
+    private float SideGetMaxFlexAngleForFinger(int fingerIndex, int boneIndex)
+    {
+        float[] maxFlexArray = null;
+        switch (fingerIndex)
+        {
+            case 0:
+                maxFlexArray = indexSideMaxFlexAngles;
+                break;
+            case 1:
+                maxFlexArray = middleSideMaxFlexAngles;
+                break;
+            case 2:
+                maxFlexArray = ringSideMaxFlexAngles;
+                break;
+            case 3:
+                maxFlexArray = pinkySideMaxFlexAngles;
+                break;
+
+            case 4:
+                maxFlexArray = thumbSideMaxFlexAngles;
+                break;
+        }
+
+        if (maxFlexArray != null && boneIndex >= 0 && boneIndex < maxFlexArray.Length)
+        {
+            return maxFlexArray[boneIndex];
+        }
+
+        return 0.0f;
+    }
+/*
+    private float ApplyDeadZone(float value, float deadZone)
+    {
+        if (Mathf.Abs(value) < deadZone)
+        {
+            return 0f; // Set it to zero if it's within the dead zone
+        }
+        return value;
+    }*/
+
+    void LogSensorData()
+    {
+        List<float> sensorValues = new List<float>();
+
+        foreach (int sensor in sensorValueDict.Keys)
+        {
+            float rawValue = sensorValueDict[sensor];
+            sensorValues.Add(rawValue);
+        }
+
+        // Log frame count and time in milliseconds
+        csvContent.AppendLine(Time.frameCount + ";" + (Time.time) + ";" + (Time.deltaTime) + ";" + string.Join(";", sensorValues) + ";" + (rawmax) + ";" + (rawmin));
+
+        // Append data to commonCsvContent
+        commonCsvContent.AppendLine(GameObjectName + ";" + Time.frameCount + ";" + (Time.time) + ";" + (Time.deltaTime) + ";" + string.Join(";", sensorValues) + ";" + (rawmax) + ";" + (rawmin));
+    }
+
+    public void RevertToInitialState()
+    {
+        RevertFingerToInitialState(indexFingerBones, indexInitialRotations);
+        RevertFingerToInitialState(middleFingerBones, middleInitialRotations);
+        RevertFingerToInitialState(ringFingerBones, ringInitialRotations);
+        RevertFingerToInitialState(pinkyFingerBones, pinkyInitialRotations);
+        RevertFingerToInitialState(thumbFingerBones, thumbInitialRotations);
+    }
+
+    public void RevertFingerToInitialState(GameObject[] fingerBones, Quaternion[] rotations)
+    {
+        for (int i = 0; i < fingerBones.Length; i++)
+        {
+            fingerBones[i].transform.localRotation = rotations[i];
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (glove != null && glove.IsOpen())
+        {
+            string filePath = Path.Combine(Application.dataPath, "flexion_values_" + gameObject.name + ".csv");
+            File.WriteAllText(filePath, csvContent.ToString());
+            Debug.Log("CSV file saved at " + filePath);
+
+            string commonFilePath = Path.Combine(Application.dataPath, "common_flexion_values.csv");
+            File.WriteAllText(commonFilePath, commonCsvContent.ToString());
+            Debug.Log("Common CSV file saved at " + commonFilePath);
+
+            string commonTxtFilePath = Path.Combine(Application.dataPath, "common_flexion_values.txt");
+            File.WriteAllText(commonTxtFilePath, commonCsvContent.ToString());
+            Debug.Log("Common TXT file saved at " + commonTxtFilePath);
+
+            // Save the max and min calibration values to a separate CSV and TXT file
+            string calibrationFilePath = Path.Combine(Application.dataPath, "calibration_values.csv");
+            string calibrationTxtFilePath = Path.Combine(Application.dataPath, "calibration_values.txt");
+            StringBuilder calibrationCsvContent = new StringBuilder();
+
+            // Add column headers for the minimum and maximum values
+            calibrationCsvContent.AppendLine("GameObject;MaxValue;MinValue");
+
+            foreach (var entry in maxMinCalibrationValues)
+            {
+                calibrationCsvContent.AppendLine(entry.Key + ";" + entry.Value.max + ";" + entry.Value.min);
+            }
+
+            File.WriteAllText(calibrationFilePath, calibrationCsvContent.ToString());
+            Debug.Log("Calibration CSV file saved at " + calibrationFilePath);
+
+            File.WriteAllText(calibrationTxtFilePath, calibrationCsvContent.ToString());
+            Debug.Log("Calibration TXT file saved at " + calibrationTxtFilePath);
+
+            glove.Close();
+        }
+    }
+
+
+    private void InitializeSensorDeadZones(int[] sensorIndices, float[] deadZoneValues)
+    {
+        for (int i = 0; i < sensorIndices.Length; i++)
+        {
+            sensorDeadZones[sensorIndices[i]] = deadZoneValues[i];
+        }
+    }
+
+    private void RecalibrateIfNeeded()
+    {
+        foreach (int sensor in sensorValueDict.Keys)
+        {
+            float sensorValue = sensorValueDict[sensor];
+
+            // Check if the current sensor value exceeds the highest or lowest recorded flexions
+            if (sensorValue < rawmin)
+            {
+                rawmin = sensorValue;
+            }
+            if (sensorValue > rawmax)
+            {
+                rawmax = sensorValue;
+            }
+        }
+    }
+}
+
+
+
+
